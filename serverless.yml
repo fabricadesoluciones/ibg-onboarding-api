@@ -14,6 +14,9 @@ provider:
   stage: ${opt:stage, 'dev'}
   timeout: 30
   deploymentMethod: direct
+  apiGateway:
+    binaryMediaTypes:
+      - multipart/form-data
   deploymentBucket:
     name: portal-fd-deployments-dev-861330781134
 
@@ -25,6 +28,11 @@ provider:
             - "ses:SendEmail"
             - "ses:SendRawEmail"
           Resource: "*"
+        - Effect: "Allow"
+          Action:
+            - "s3:PutObject"
+            - "s3:GetObject"
+          Resource: "arn:aws:s3:::${env:AWS_S3_SUPPLIER_DOCS_BUCKET}/onboarding/*"
 
   environment:
     NODE_ENV: production
@@ -37,6 +45,7 @@ provider:
     JWT_SECRETS: ${env:JWT_SECRETS}
     PUBLIC_API_KEY: ${env:PUBLIC_API_KEY}
     APP_REGION: ${env:APP_REGION}
+    AWS_S3_SUPPLIER_DOCS_BUCKET: ${env:AWS_S3_SUPPLIER_DOCS_BUCKET}
     MFA_FORCE_FOR_ALL: ${env:MFA_FORCE_FOR_ALL, 'false'}
     MFA_CODE_EXPIRES_IN_MINUTES: ${env:MFA_CODE_EXPIRES_IN_MINUTES, '10'}
     MFA_EMAIL_ENABLED: ${env:MFA_EMAIL_ENABLED, 'true'}

@@ -1,29 +1,23 @@
 const express = require("express");
-const fs = require("fs");
-const path = require("path");
 const multer = require("multer");
 const { authMiddleware } = require("../middlewares/authMiddleware");
 const { listDocumentRules, updateDocumentRules } = require("../controllers/documentRules");
 const { listDocumentValidationRequests, getPendingValidationSummary, getDocumentValidation, decideDocumentValidation } = require("../controllers/documentValidations");
 const {
   saveMyRequest, getMyRequest, getRegistrationContext, listOnboardingRequests, getOnboardingRequest, updateOnboardingRequestInternal, saveDocument, saveDocumentsBatch, updateProviderDocument, submitMyRequest, blockDocument, softDeleteDocument,
-  updateBankAccount, updateProviderContact, listCfoBankAccounts, blockBankAccount, validateBankAccount, resetBankValidation,
+  updateBankAccount, updateProviderContact, listCfoBankAccounts, blockBankAccount, validateBankAccount, resetBankValidation, getDocumentFile,
 } = require("../controllers/onboarding");
 const { listPreRegistrations, createPreRegistration, sendPreRegistration, cancelPreRegistration } = require("../controllers/preRegistrations");
 
 const router = express.Router();
-const uploadDirectory = path.join(process.cwd(), "storage", "onboarding");
-fs.mkdirSync(uploadDirectory, { recursive: true });
 const upload = multer({
-  storage: multer.diskStorage({
-    destination: uploadDirectory,
-    filename: (req, file, done) => done(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}${path.extname(file.originalname).toLowerCase()}`),
-  }),
+  storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (req, file, done) => done(null, file.mimetype === "application/pdf"),
 });
 
 router.get("/requests/me", authMiddleware, getMyRequest);
+router.get("/files/:key", authMiddleware, getDocumentFile);
 router.get("/registration-context", authMiddleware, getRegistrationContext);
 router.get("/document-rules", authMiddleware, listDocumentRules);
 router.put("/document-rules", authMiddleware, updateDocumentRules);

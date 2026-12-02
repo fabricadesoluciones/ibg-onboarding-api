@@ -7,6 +7,7 @@ on:
 
 env:
   AWS_REGION: us-east-1
+  AWS_S3_SUPPLIER_DOCS_BUCKET: ibg-onboarding-supplier-docs-dev-861330781134
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:

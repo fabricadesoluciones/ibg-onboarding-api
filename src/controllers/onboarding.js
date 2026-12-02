@@ -1,4 +1,4 @@
-const path = require("path");
+const { saveFile, signedFileUrl } = require("../services/onboardingStorage");
 const { Op } = require("sequelize");
 const { QueryTypes } = require("sequelize");
 const { sequelize } = require("../models/connection");
@@ -70,6 +70,17 @@ const getActiveContract = (requestId) => OnboardingDocument.findOne({
 });
 
 const getOwnedRequest = (requestId, userId) => OnboardingRequest.findOne({ where: { id: requestId, user_id: userId } });
+
+const getDocumentFile = async (req, res, next) => {
+  try {
+    if (!/^[0-9a-f-]{36}\.pdf$/i.test(req.params.key)) return fail(res, "Documento no encontrado.", 404);
+    const filePath = `/api/v1/onboarding/files/${req.params.key}`;
+    const document = await OnboardingDocument.findOne({ where: { file_path: filePath }, include: [{ model: OnboardingRequest, as: "onboarding_request" }] });
+    if (!document || !document.onboarding_request) return fail(res, "Documento no encontrado.", 404);
+    if (req.user.portal_type !== "interno" && Number(document.onboarding_request.user_id) !== Number(req.user.id)) return fail(res, "Sin acceso al documento.", 403);
+    return res.json({ url: await signedFileUrl(req.params.key) });
+  } catch (error) { next(error); }
+};
 
 const requiredDocumentTypes = async (request) => {
   const rules = await sequelize.query("SELECT code, person_types FROM onboarding_document_rules WHERE active=1 AND deleted_at IS NULL AND required=1 AND (scope='ambos' OR scope=?)", { replacements: [request.scope], type: QueryTypes.SELECT });
@@ -200,7 +211,7 @@ const saveDocument = async (req, res, next) => {
     if (!notApplicable && !stringValue(req.body.validFrom)) return fail(res, "La fecha de inicio de vigencia es obligatoria.");
     if (!notApplicable && !isIndefinite && !stringValue(req.body.validUntil)) return fail(res, "La fecha de fin de vigencia o la marca indefinida es obligatoria.");
     if (stringValue(req.body.validUntil) && stringValue(req.body.validFrom) && req.body.validUntil < req.body.validFrom) return fail(res, "La vigencia final no puede ser anterior a la inicial.");
-    const document = await OnboardingDocument.create({ onboarding_request_id: request.id, document_type: documentType, original_name: req.file?.originalname || null, file_path: req.file ? `/storage/onboarding/${path.basename(req.file.filename)}` : null, mime_type: req.file?.mimetype || null, file_size: req.file?.size || null, valid_from: notApplicable ? null : req.body.validFrom, valid_until: notApplicable || isIndefinite ? null : req.body.validUntil, is_indefinite: notApplicable ? false : isIndefinite, not_applicable: notApplicable, not_applicable_reason: notApplicable ? stringValue(req.body.notApplicableReason) : null });
+    const document = await OnboardingDocument.create({ onboarding_request_id: request.id, document_type: documentType, original_name: req.file?.originalname || null, file_path: req.file && !notApplicable ? await saveFile(req.file) : null, mime_type: req.file?.mimetype || null, file_size: req.file?.size || null, valid_from: notApplicable ? null : req.body.validFrom, valid_until: notApplicable || isIndefinite ? null : req.body.validUntil, is_indefinite: notApplicable ? false : isIndefinite, not_applicable: notApplicable, not_applicable_reason: notApplicable ? stringValue(req.body.notApplicableReason) : null });
     return res.status(201).json({ code: 1, message: "Documento guardado correctamente.", data: document });
   } catch (error) { next(error); }
 };
@@ -228,7 +239,7 @@ const saveDocumentsBatch = async (req, res, next) => {
       if (!notApplicable && !stringValue(item.validFrom)) return fail(res, `La fecha de inicio es obligatoria (${documentType}).`);
       if (!notApplicable && !isIndefinite && !stringValue(item.validUntil)) return fail(res, `La fecha final o vigencia indefinida es obligatoria (${documentType}).`);
       if (stringValue(item.validUntil) && stringValue(item.validFrom) && item.validUntil < item.validFrom) return fail(res, `La vigencia final no puede ser anterior a la inicial (${documentType}).`);
-      saved.push(await OnboardingDocument.create({ onboarding_request_id: request.id, document_type: documentType, original_name: file?.originalname || null, file_path: file ? `/storage/onboarding/${path.basename(file.filename)}` : null, mime_type: file?.mimetype || null, file_size: file?.size || null, valid_from: notApplicable ? null : item.validFrom, valid_until: notApplicable || isIndefinite ? null : item.validUntil, is_indefinite: notApplicable ? false : isIndefinite, not_applicable: notApplicable, not_applicable_reason: notApplicable ? stringValue(item.notApplicableReason) : null }));
+      saved.push(await OnboardingDocument.create({ onboarding_request_id: request.id, document_type: documentType, original_name: file?.originalname || null, file_path: file && !notApplicable ? await saveFile(file) : null, mime_type: file?.mimetype || null, file_size: file?.size || null, valid_from: notApplicable ? null : item.validFrom, valid_until: notApplicable || isIndefinite ? null : item.validUntil, is_indefinite: notApplicable ? false : isIndefinite, not_applicable: notApplicable, not_applicable_reason: notApplicable ? stringValue(item.notApplicableReason) : null }));
     }
     return res.status(201).json({ code: 1, message: "Documentos guardados correctamente.", data: saved });
   } catch (error) { next(error); }
@@ -262,7 +273,7 @@ const updateProviderDocument = async (req, res, next) => {
       if (existing) await existing.destroy({ transaction });
       if (!Boolean(rule.multiple)) await OnboardingDocument.destroy({ where: { onboarding_request_id: request.id, document_type: code }, transaction });
       else await OnboardingDocument.destroy({ where: { onboarding_request_id: request.id, document_type: code, not_applicable: true }, transaction });
-      const created = await OnboardingDocument.create({ onboarding_request_id: request.id, document_type: code, original_name: req.file.originalname, file_path: `/storage/onboarding/${path.basename(req.file.filename)}`, mime_type: req.file.mimetype, file_size: req.file.size, valid_from: from, valid_until: indefinite ? null : until, is_indefinite: indefinite, validation_status: "pending" }, { transaction });
+      const created = await OnboardingDocument.create({ onboarding_request_id: request.id, document_type: code, original_name: req.file.originalname, file_path: await saveFile(req.file), mime_type: req.file.mimetype, file_size: req.file.size, valid_from: from, valid_until: indefinite ? null : until, is_indefinite: indefinite, validation_status: "pending" }, { transaction });
       if (bankDocument) await BankAccount.update({ validation_status: "pending_validation", validated_at: null, validated_by_user_id: null, validation_reset_reason: "Documento bancario actualizado por el proveedor", validation_reset_at: new Date() }, { where: { onboarding_request_id: request.id, is_blocked: false }, transaction });
       return created;
     });
@@ -413,4 +424,4 @@ const resetBankValidation = async (req, res, next) => {
   } catch (error) { next(error); }
 };
 
-module.exports = { saveMyRequest, getMyRequest, getRegistrationContext, listOnboardingRequests, getOnboardingRequest, updateOnboardingRequestInternal, saveDocument, saveDocumentsBatch, updateProviderDocument, submitMyRequest, blockDocument, softDeleteDocument, updateBankAccount, updateProviderContact, listCfoBankAccounts, blockBankAccount, validateBankAccount, resetBankValidation };
+module.exports = { getDocumentFile, saveMyRequest, getMyRequest, getRegistrationContext, listOnboardingRequests, getOnboardingRequest, updateOnboardingRequestInternal, saveDocument, saveDocumentsBatch, updateProviderDocument, submitMyRequest, blockDocument, softDeleteDocument, updateBankAccount, updateProviderContact, listCfoBankAccounts, blockBankAccount, validateBankAccount, resetBankValidation };
