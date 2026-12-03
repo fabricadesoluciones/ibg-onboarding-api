@@ -28,7 +28,7 @@
     "jsonwebtoken": "^9.0.2",
     "morgan": "^1.10.0",
     "multer": "^2.2.0",
-    "mysql2": "^3.20.0",
+    "mysql2": "^3.23.1",
     "nodemailer": "^8.0.7",
     "sequelize": "^6.37.8",
     "sequelize-cli": "^6.6.2",
